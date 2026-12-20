@@ -1,174 +1,204 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/dummy_data.dart';
+import '../database/database_helper.dart';
+import '../models/assignment_model.dart';
+import '../services/study_resources_service.dart';
 import 'assignments_screen.dart';
 
-class CoursesScreen extends StatelessWidget {
+class CoursesScreen extends StatefulWidget {
   const CoursesScreen({super.key});
 
-  static const List<IconData> _courseIcons = [
-    Icons.phone_android_outlined,
-    Icons.hub_outlined,
-    Icons.storage_outlined,
-    Icons.engineering_outlined,
-  ];
+  @override
+  State<CoursesScreen> createState() => _CoursesScreenState();
+}
 
-  static const List<Color> _courseColors = [
-    Color(0xFF1B998B),
-    Color(0xFF3B82F6),
-    Color(0xFFF59E0B),
-    Color(0xFF8B5CF6),
-  ];
+class _CoursesScreenState extends State<CoursesScreen> {
+  List<String> courses = [];
+  List<String> studyBooks = [];
+
+  bool isLoading = true;
+  bool booksLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCourses();
+    _loadBooks();
+  }
+
+  Future<void> _loadCourses() async {
+    try {
+      final records = await DatabaseHelper.instance.getAssignments();
+
+      final assignments = records
+          .map((record) => AssignmentModel.fromMap(record))
+          .toList();
+
+      final savedCourses = assignments
+          .map((assignment) => assignment.course)
+          .toSet()
+          .toList();
+
+      savedCourses.sort();
+
+      if (!mounted) return;
+
+      setState(() {
+        courses = savedCourses;
+        isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load courses: $error')),
+      );
+    }
+  }
+
+  Future<void> _loadBooks() async {
+    final books = await StudyResourcesService.getStudyBooks();
+
+    if (!mounted) return;
+
+    setState(() {
+      studyBooks = books;
+      booksLoading = false;
+    });
+  }
+
+  Future<void> _openAssignments() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const AssignmentsScreen(),
+      ),
+    );
+
+    await _loadCourses();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Courses')),
+      appBar: AppBar(
+        title: const Text('Courses'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh courses',
+            onPressed: _loadCourses,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: DummyData.courses.isEmpty
-                ? const _EmptyCourses()
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      final crossAxisCount = constraints.maxWidth >= 700
-                          ? 2
-                          : 1;
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'My Courses',
+                  style: Theme.of(context)
+                      .textTheme
+                      .headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
 
-                      return GridView.builder(
-                        padding: const EdgeInsets.all(16),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: crossAxisCount,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          childAspectRatio: constraints.maxWidth >= 700
-                              ? 2.4
-                              : 2.1,
+                const SizedBox(height: 16),
+
+                if (isLoading)
+                  const Center(
+                    child: CircularProgressIndicator(),
+                  )
+                else if (courses.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'No courses found. Add an assignment '
+                            'to display its course here.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                else
+                  ...courses.map(
+                        (course) => Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.menu_book_outlined,
                         ),
-                        itemCount: DummyData.courses.length,
-                        itemBuilder: (context, index) {
-                          final course = DummyData.courses[index];
-                          final assignmentCount = DummyData.assignments
-                              .where(
-                                (assignment) => assignment.course == course,
-                              )
-                              .length;
-
-                          return _CourseCard(
-                            title: course,
-                            assignmentCount: assignmentCount,
-                            icon: _courseIcons[index % _courseIcons.length],
-                            color: _courseColors[index % _courseColors.length],
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      const AssignmentsScreen(),
-                                ),
-                              );
-                            },
-                          );
-                        },
-                      );
-                    },
+                        title: Text(course),
+                        subtitle: const Text(
+                          'View saved assignments',
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right,
+                        ),
+                        onTap: _openAssignments,
+                      ),
+                    ),
                   ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
-class _CourseCard extends StatelessWidget {
-  final String title;
-  final int assignmentCount;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
+                const SizedBox(height: 32),
 
-  const _CourseCard({
-    required this.title,
-    required this.assignmentCount,
-    required this.icon,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
+                Text(
+                  'Recommended Study Books',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
-                child: Icon(icon, color: color, size: 30),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '$assignmentCount assignment'
-                      '${assignmentCount == 1 ? '' : 's'}',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ],
+
+                const SizedBox(height: 8),
+
+                const Text(
+                  'Book suggestions from Open Library. '
+                      'Offline suggestions appear if the API is unavailable.',
                 ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
+
+                const SizedBox(height: 16),
+
+                if (booksLoading)
+                  const Center(
+                    child: CircularProgressIndicator(),
+                  )
+                else
+                  ...studyBooks.map(
+                        (book) => Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.auto_stories_outlined,
+                        ),
+                        title: Text(book),
+                      ),
+                    ),
+                  ),
+
+                const SizedBox(height: 12),
+
+                OutlinedButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      booksLoading = true;
+                    });
+
+                    _loadBooks();
+                  },
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh Suggestions'),
+                ),
+
+                const SizedBox(height: 32),
+              ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyCourses extends StatelessWidget {
-  const _EmptyCourses();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.school_outlined, size: 72, color: Colors.grey.shade500),
-            const SizedBox(height: 16),
-            Text(
-              'No courses available',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Courses will appear here when they are added.',
-              textAlign: TextAlign.center,
-            ),
-          ],
         ),
       ),
     );

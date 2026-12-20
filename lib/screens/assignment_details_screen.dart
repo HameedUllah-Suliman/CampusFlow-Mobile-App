@@ -1,20 +1,156 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../database/database_helper.dart';
 import '../models/assignment_model.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/status_chip.dart';
 import 'assignment_form_screen.dart';
 
-class AssignmentDetailsScreen extends StatelessWidget {
+class AssignmentDetailsScreen extends StatefulWidget {
   final AssignmentModel assignment;
 
   const AssignmentDetailsScreen({super.key, required this.assignment});
+
+  @override
+  State<AssignmentDetailsScreen> createState() =>
+      _AssignmentDetailsScreenState();
+}
+
+class _AssignmentDetailsScreenState extends State<AssignmentDetailsScreen> {
+  late AssignmentModel assignment;
+  bool isBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    assignment = widget.assignment;
+  }
 
   String get formattedDate {
     final day = assignment.dueDate.day.toString().padLeft(2, '0');
     final month = assignment.dueDate.month.toString().padLeft(2, '0');
 
     return '$day/$month/${assignment.dueDate.year}';
+  }
+
+  Future<void> _refreshAssignment() async {
+    final record = await DatabaseHelper.instance.getAssignmentById(
+      assignment.id,
+    );
+
+    if (!mounted) return;
+
+    if (record == null) {
+      Navigator.pop(context, true);
+      return;
+    }
+
+    setState(() {
+      assignment = AssignmentModel.fromMap(record);
+    });
+  }
+
+  Future<void> _editAssignment() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AssignmentFormScreen(assignment: assignment),
+      ),
+    );
+
+    if (result == true) {
+      await _refreshAssignment();
+    }
+  }
+
+  Future<void> _toggleCompleted() async {
+    setState(() {
+      isBusy = true;
+    });
+
+    try {
+      final updated = assignment.copyWith(isCompleted: !assignment.isCompleted);
+
+      await DatabaseHelper.instance.updateAssignment(
+        updated.id,
+        updated.toMap(),
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        assignment = updated;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            assignment.isCompleted
+                ? 'Assignment marked as completed.'
+                : 'Assignment marked as pending.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update assignment: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteAssignment() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Assignment'),
+        content: const Text(
+          'Are you sure you want to delete this assignment? '
+          'This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    setState(() {
+      isBusy = true;
+    });
+
+    try {
+      await DatabaseHelper.instance.deleteAssignment(assignment.id);
+
+      if (!mounted) return;
+
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete assignment: $error')),
+      );
+
+      setState(() {
+        isBusy = false;
+      });
+    }
   }
 
   @override
@@ -88,35 +224,45 @@ class AssignmentDetailsScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 20),
+
                   PrimaryButton(
                     text: 'Edit Assignment',
                     icon: Icons.edit_outlined,
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              AssignmentFormScreen(assignment: assignment),
-                        ),
-                      );
-                    },
+                    onPressed: isBusy ? () {} : _editAssignment,
                   ),
+
                   const SizedBox(height: 12),
+
                   SizedBox(
                     width: double.infinity,
                     height: 48,
                     child: OutlinedButton.icon(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Assignment marked as completed for this demo.',
-                            ),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.check_circle_outline),
-                      label: const Text('Mark as Completed'),
+                      onPressed: isBusy ? null : _toggleCompleted,
+                      icon: Icon(
+                        assignment.isCompleted
+                            ? Icons.undo_outlined
+                            : Icons.check_circle_outline,
+                      ),
+                      label: Text(
+                        assignment.isCompleted
+                            ? 'Mark as Pending'
+                            : 'Mark as Completed',
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      onPressed: isBusy ? null : _deleteAssignment,
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      label: const Text(
+                        'Delete Assignment',
+                        style: TextStyle(color: Colors.red),
+                      ),
                     ),
                   ),
                 ],

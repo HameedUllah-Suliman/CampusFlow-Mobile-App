@@ -1,21 +1,69 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/dummy_data.dart';
+import '../database/database_helper.dart';
+import '../models/assignment_model.dart';
 import '../widgets/assignment_card.dart';
 import 'assignment_details_screen.dart';
 import 'assignments_screen.dart';
 import 'courses_screen.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
   @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  List<AssignmentModel> assignments = [];
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAssignments();
+  }
+
+  Future<void> _loadAssignments() async {
+    try {
+      final records = await DatabaseHelper.instance.getAssignments();
+
+      if (!mounted) return;
+
+      setState(() {
+        assignments = records
+            .map((record) => AssignmentModel.fromMap(record))
+            .toList();
+        isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Database error: $error')));
+    }
+  }
+
+  Future<void> _openScreen(Widget screen) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => screen),
+    );
+
+    await _loadAssignments();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final pendingAssignments = DummyData.assignments
+    final pendingAssignments = assignments
         .where((assignment) => !assignment.isCompleted)
         .toList();
 
-    final completedCount = DummyData.assignments
+    final completedCount = assignments
         .where((assignment) => assignment.isCompleted)
         .length;
 
@@ -24,15 +72,9 @@ class DashboardScreen extends StatelessWidget {
         title: const Text('CampusFlow'),
         actions: [
           IconButton(
-            tooltip: 'Notifications',
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('No new notifications in this UI demo.'),
-                ),
-              );
-            },
-            icon: const Icon(Icons.notifications_outlined),
+            tooltip: 'Refresh',
+            onPressed: _loadAssignments,
+            icon: const Icon(Icons.refresh),
           ),
         ],
       ),
@@ -40,170 +82,155 @@ class DashboardScreen extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 900),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  'Welcome back!',
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Here is your current study overview.',
-                  style: Theme.of(context).textTheme.bodyLarge,
-                ),
-                const SizedBox(height: 24),
-
-                // Summary cards
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final useRow = constraints.maxWidth >= 600;
-
-                    final cards = [
-                      _SummaryCard(
-                        title: 'Pending',
-                        value: pendingAssignments.length.toString(),
-                        icon: Icons.pending_actions_outlined,
-                        color: Colors.orange,
-                      ),
-                      _SummaryCard(
-                        title: 'Completed',
-                        value: completedCount.toString(),
-                        icon: Icons.task_alt_outlined,
-                        color: Colors.green,
-                      ),
-                      _SummaryCard(
-                        title: 'Courses',
-                        value: DummyData.courses.length.toString(),
-                        icon: Icons.menu_book_outlined,
-                        color: Theme.of(context).colorScheme.secondary,
-                      ),
-                    ];
-
-                    if (useRow) {
-                      return Row(
-                        children: [
-                          for (
-                            int index = 0;
-                            index < cards.length;
-                            index++
-                          ) ...[
-                            Expanded(child: cards[index]),
-                            if (index < cards.length - 1)
-                              const SizedBox(width: 12),
-                          ],
-                        ],
-                      );
-                    }
-
-                    return Column(
+            child: isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _loadAssignments,
+                    child: ListView(
+                      padding: const EdgeInsets.all(16),
                       children: [
-                        for (int index = 0; index < cards.length; index++) ...[
-                          cards[index],
-                          if (index < cards.length - 1)
-                            const SizedBox(height: 12),
-                        ],
-                      ],
-                    );
-                  },
-                ),
+                        Text(
+                          'Welcome back!',
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text('Here is your current study overview.'),
+                        const SizedBox(height: 24),
 
-                const SizedBox(height: 28),
+                        // Summary cards
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final useRow = constraints.maxWidth >= 600;
 
-                // Quick actions
-                Text(
-                  'Quick Actions',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _QuickActionButton(
-                        label: 'Assignments',
-                        icon: Icons.assignment_outlined,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const AssignmentsScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _QuickActionButton(
-                        label: 'Courses',
-                        icon: Icons.school_outlined,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const CoursesScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 28),
-
-                // Upcoming assignments heading
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Upcoming Assignments',
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const AssignmentsScreen(),
-                          ),
-                        );
-                      },
-                      child: const Text('View all'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-
-                // Upcoming assignments
-                if (pendingAssignments.isEmpty)
-                  const _DashboardEmptyState()
-                else
-                  ...pendingAssignments
-                      .take(3)
-                      .map(
-                        (assignment) => AssignmentCard(
-                          assignment: assignment,
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => AssignmentDetailsScreen(
-                                  assignment: assignment,
-                                ),
+                            final cards = [
+                              _SummaryCard(
+                                title: 'Pending',
+                                value: pendingAssignments.length.toString(),
+                                icon: Icons.pending_actions_outlined,
+                                color: Colors.orange,
                               ),
+                              _SummaryCard(
+                                title: 'Completed',
+                                value: completedCount.toString(),
+                                icon: Icons.task_alt_outlined,
+                                color: Colors.green,
+                              ),
+                              _SummaryCard(
+                                title: 'Courses',
+                                value: assignments
+                                    .map((assignment) => assignment.course)
+                                    .toSet()
+                                    .length
+                                    .toString(),
+                                icon: Icons.menu_book_outlined,
+                                color: Theme.of(context).colorScheme.secondary,
+                              ),
+                            ];
+
+                            if (useRow) {
+                              return Row(
+                                children: [
+                                  for (
+                                    int index = 0;
+                                    index < cards.length;
+                                    index++
+                                  ) ...[
+                                    Expanded(child: cards[index]),
+                                    if (index < cards.length - 1)
+                                      const SizedBox(width: 12),
+                                  ],
+                                ],
+                              );
+                            }
+
+                            return Column(
+                              children: [
+                                for (
+                                  int index = 0;
+                                  index < cards.length;
+                                  index++
+                                ) ...[
+                                  cards[index],
+                                  if (index < cards.length - 1)
+                                    const SizedBox(height: 12),
+                                ],
+                              ],
                             );
                           },
                         ),
-                      ),
 
-                const SizedBox(height: 80),
-              ],
-            ),
+                        const SizedBox(height: 28),
+
+                        Text(
+                          'Quick Actions',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 12),
+
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _QuickActionButton(
+                                label: 'Assignments',
+                                icon: Icons.assignment_outlined,
+                                onTap: () =>
+                                    _openScreen(const AssignmentsScreen()),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _QuickActionButton(
+                                label: 'Courses',
+                                icon: Icons.school_outlined,
+                                onTap: () => _openScreen(const CoursesScreen()),
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 28),
+
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Upcoming Assignments',
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  _openScreen(const AssignmentsScreen()),
+                              child: const Text('View all'),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        if (pendingAssignments.isEmpty)
+                          const _DashboardEmptyState()
+                        else
+                          ...pendingAssignments
+                              .take(3)
+                              .map(
+                                (assignment) => AssignmentCard(
+                                  assignment: assignment,
+                                  onTap: () => _openScreen(
+                                    AssignmentDetailsScreen(
+                                      assignment: assignment,
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                        const SizedBox(height: 80),
+                      ],
+                    ),
+                  ),
           ),
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/dummy_data.dart';
+import '../database/database_helper.dart';
+import '../models/assignment_model.dart';
 import '../widgets/assignment_card.dart';
 import 'assignment_details_screen.dart';
 import 'assignment_form_screen.dart';
@@ -14,22 +15,85 @@ class AssignmentsScreen extends StatefulWidget {
 
 class _AssignmentsScreenState extends State<AssignmentsScreen> {
   String selectedFilter = 'All';
+  String searchQuery = '';
 
-  final List<String> filters = ['All', 'Pending', 'Completed'];
+  List<AssignmentModel> assignments = [];
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAssignments();
+  }
+
+  Future<void> _loadAssignments() async {
+    try {
+      final records = await DatabaseHelper.instance.getAssignments();
+
+      if (!mounted) return;
+
+      setState(() {
+        assignments = records
+            .map((record) => AssignmentModel.fromMap(record))
+            .toList();
+
+        isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Database error: $error')));
+    }
+  }
+
+  List<AssignmentModel> get filteredAssignments {
+    return assignments.where((assignment) {
+      final matchesSearch =
+          assignment.title.toLowerCase().contains(searchQuery.toLowerCase()) ||
+          assignment.course.toLowerCase().contains(searchQuery.toLowerCase());
+
+      bool matchesFilter = true;
+
+      if (selectedFilter == 'Completed') {
+        matchesFilter = assignment.isCompleted;
+      } else if (selectedFilter == 'Pending') {
+        matchesFilter = !assignment.isCompleted;
+      }
+
+      return matchesSearch && matchesFilter;
+    }).toList();
+  }
+
+  Future<void> _openAddForm() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (context) => const AssignmentFormScreen()),
+    );
+
+    if (result == true) {
+      await _loadAssignments();
+    }
+  }
+
+  Future<void> _openDetails(AssignmentModel assignment) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AssignmentDetailsScreen(assignment: assignment),
+      ),
+    );
+
+    await _loadAssignments();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final assignments = DummyData.assignments.where((assignment) {
-      if (selectedFilter == 'Completed') {
-        return assignment.isCompleted;
-      }
-
-      if (selectedFilter == 'Pending') {
-        return !assignment.isCompleted;
-      }
-
-      return true;
-    }).toList();
+    final visibleAssignments = filteredAssignments;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Assignments')),
@@ -39,55 +103,68 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
             constraints: const BoxConstraints(maxWidth: 800),
             child: Column(
               children: [
-                SizedBox(
-                  height: 64,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Search assignments...',
+                      prefixIcon: Icon(Icons.search),
                     ),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: filters.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (context, index) {
-                      final filter = filters[index];
-
-                      return FilterChip(
-                        label: Text(filter),
-                        selected: selectedFilter == filter,
-                        onSelected: (_) {
-                          setState(() {
-                            selectedFilter = filter;
-                          });
-                        },
-                      );
+                    onChanged: (value) {
+                      setState(() {
+                        searchQuery = value;
+                      });
                     },
                   ),
                 ),
-                Expanded(
-                  child: assignments.isEmpty
-                      ? const _EmptyAssignments()
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-                          itemCount: assignments.length,
-                          itemBuilder: (context, index) {
-                            final assignment = assignments[index];
 
-                            return AssignmentCard(
-                              assignment: assignment,
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) =>
-                                        AssignmentDetailsScreen(
-                                          assignment: assignment,
-                                        ),
-                                  ),
-                                );
-                              },
-                            );
-                          },
+                SizedBox(
+                  height: 60,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      for (final filter in ['All', 'Pending', 'Completed'])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilterChip(
+                            label: Text(filter),
+                            selected: selectedFilter == filter,
+                            onSelected: (_) {
+                              setState(() {
+                                selectedFilter = filter;
+                              });
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+
+                Expanded(
+                  child: isLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : visibleAssignments.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No assignments found.\nTap + to add one.',
+                            textAlign: TextAlign.center,
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _loadAssignments,
+                          child: ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                            itemCount: visibleAssignments.length,
+                            itemBuilder: (context, index) {
+                              final assignment = visibleAssignments[index];
+
+                              return AssignmentCard(
+                                assignment: assignment,
+                                onTap: () => _openDetails(assignment),
+                              );
+                            },
+                          ),
                         ),
                 ),
               ],
@@ -96,49 +173,9 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const AssignmentFormScreen(),
-            ),
-          );
-        },
+        onPressed: _openAddForm,
         icon: const Icon(Icons.add),
         label: const Text('Add'),
-      ),
-    );
-  }
-}
-
-class _EmptyAssignments extends StatelessWidget {
-  const _EmptyAssignments();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.assignment_outlined,
-              size: 72,
-              color: Colors.grey.shade500,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No assignments found',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Try another filter or add a new assignment.',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../database/database_helper.dart';
+
 import '../data/dummy_data.dart';
 import '../models/assignment_model.dart';
 import '../widgets/primary_button.dart';
@@ -78,7 +80,7 @@ class _AssignmentFormScreenState extends State<AssignmentFormScreen> {
     }
   }
 
-  void _submitForm() {
+  Future<void> _submitForm() async {
     final formIsValid = _formKey.currentState?.validate() ?? false;
 
     if (!formIsValid) {
@@ -92,17 +94,36 @@ class _AssignmentFormScreenState extends State<AssignmentFormScreen> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isEditing
-              ? 'Assignment updated for this UI demo.'
-              : 'Assignment added for this UI demo.',
-        ),
-      ),
+    final assignment = AssignmentModel(
+      id: widget.assignment?.id ?? 0,
+      title: _titleController.text.trim(),
+      course: _selectedCourse!,
+      description: _descriptionController.text.trim(),
+      dueDate: _selectedDate!,
+      priority: _selectedPriority,
+      isCompleted: widget.assignment?.isCompleted ?? false,
     );
 
-    Navigator.pop(context);
+    try {
+      if (isEditing) {
+        await DatabaseHelper.instance.updateAssignment(
+          assignment.id,
+          assignment.toMap(),
+        );
+      } else {
+        await DatabaseHelper.instance.insertAssignment(assignment.toMap());
+      }
+
+      if (!mounted) return;
+
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save assignment: $error')),
+      );
+    }
   }
 
   @override

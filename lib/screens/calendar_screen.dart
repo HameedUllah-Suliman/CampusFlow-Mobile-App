@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/dummy_data.dart';
+import '../database/database_helper.dart';
 import '../models/assignment_model.dart';
 import '../widgets/assignment_card.dart';
 import 'assignment_details_screen.dart';
@@ -13,31 +13,56 @@ class CalendarScreen extends StatefulWidget {
 }
 
 class _CalendarScreenState extends State<CalendarScreen> {
-  late DateTime _selectedDate;
-  late DateTime _displayedMonth;
+  DateTime _selectedDate = DateTime.now();
+  DateTime _displayedMonth = DateTime(
+    DateTime.now().year,
+    DateTime.now().month,
+  );
+
+  List<AssignmentModel> assignments = [];
+  bool isLoading = true;
 
   @override
   void initState() {
     super.initState();
-
-    final firstAssignment = DummyData.assignments.isNotEmpty
-        ? DummyData.assignments.first
-        : null;
-
-    _selectedDate = firstAssignment?.dueDate ?? DateTime.now();
-    _displayedMonth = DateTime(_selectedDate.year, _selectedDate.month);
+    _loadAssignments();
   }
 
-  List<AssignmentModel> get selectedAssignments {
-    return DummyData.assignments.where((assignment) {
-      return _sameDay(assignment.dueDate, _selectedDate);
-    }).toList();
+  Future<void> _loadAssignments() async {
+    try {
+      final records = await DatabaseHelper.instance.getAssignments();
+
+      if (!mounted) return;
+
+      setState(() {
+        assignments = records
+            .map((record) => AssignmentModel.fromMap(record))
+            .toList();
+
+        isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoading = false;
+      });
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Database error: $error')));
+    }
   }
 
   bool _sameDay(DateTime first, DateTime second) {
     return first.year == second.year &&
         first.month == second.month &&
         first.day == second.day;
+  }
+
+  List<AssignmentModel> get selectedAssignments {
+    return assignments.where((assignment) {
+      return _sameDay(assignment.dueDate, _selectedDate);
+    }).toList();
   }
 
   String get monthTitle {
@@ -78,6 +103,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
     });
   }
 
+  Future<void> _openDetails(AssignmentModel assignment) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AssignmentDetailsScreen(assignment: assignment),
+      ),
+    );
+
+    await _loadAssignments();
+  }
+
   @override
   Widget build(BuildContext context) {
     final firstDay = DateTime(_displayedMonth.year, _displayedMonth.month, 1);
@@ -92,129 +128,150 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final totalCells = leadingEmptyDays + daysInMonth;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Calendar')),
+      appBar: AppBar(
+        title: const Text('Calendar'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh calendar',
+            onPressed: _loadAssignments,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 900),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
+            child: isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _loadAssignments,
+                    child: ListView(
+                      padding: const EdgeInsets.all(16),
                       children: [
-                        Row(
-                          children: [
-                            IconButton(
-                              tooltip: 'Previous month',
-                              onPressed: _previousMonth,
-                              icon: const Icon(Icons.chevron_left),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Previous month',
+                                      onPressed: _previousMonth,
+                                      icon: const Icon(Icons.chevron_left),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        monthTitle,
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleLarge
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Next month',
+                                      onPressed: _nextMonth,
+                                      icon: const Icon(Icons.chevron_right),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+
+                                const Row(
+                                  children: [
+                                    _WeekdayLabel('Sun'),
+                                    _WeekdayLabel('Mon'),
+                                    _WeekdayLabel('Tue'),
+                                    _WeekdayLabel('Wed'),
+                                    _WeekdayLabel('Thu'),
+                                    _WeekdayLabel('Fri'),
+                                    _WeekdayLabel('Sat'),
+                                  ],
+                                ),
+
+                                const SizedBox(height: 8),
+
+                                GridView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                        crossAxisCount: 7,
+                                        mainAxisSpacing: 4,
+                                        crossAxisSpacing: 4,
+                                      ),
+                                  itemCount: totalCells,
+                                  itemBuilder: (context, index) {
+                                    if (index < leadingEmptyDays) {
+                                      return const SizedBox.shrink();
+                                    }
+
+                                    final day = index - leadingEmptyDays + 1;
+
+                                    final date = DateTime(
+                                      _displayedMonth.year,
+                                      _displayedMonth.month,
+                                      day,
+                                    );
+
+                                    final isSelected = _sameDay(
+                                      date,
+                                      _selectedDate,
+                                    );
+
+                                    final hasAssignment = assignments.any(
+                                      (assignment) =>
+                                          _sameDay(assignment.dueDate, date),
+                                    );
+
+                                    return _CalendarDay(
+                                      day: day,
+                                      isSelected: isSelected,
+                                      hasAssignment: hasAssignment,
+                                      onTap: () {
+                                        setState(() {
+                                          _selectedDate = date;
+                                        });
+                                      },
+                                    );
+                                  },
+                                ),
+                              ],
                             ),
-                            Expanded(
-                              child: Text(
-                                monthTitle,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        Text(
+                          'Assignments on '
+                          '${_selectedDate.day}/${_selectedDate.month}/'
+                          '${_selectedDate.year}',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        if (selectedAssignments.isEmpty)
+                          const _CalendarEmptyState()
+                        else
+                          ...selectedAssignments.map(
+                            (assignment) => AssignmentCard(
+                              assignment: assignment,
+                              onTap: () => _openDetails(assignment),
                             ),
-                            IconButton(
-                              tooltip: 'Next month',
-                              onPressed: _nextMonth,
-                              icon: const Icon(Icons.chevron_right),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        const Row(
-                          children: [
-                            _WeekdayLabel('Sun'),
-                            _WeekdayLabel('Mon'),
-                            _WeekdayLabel('Tue'),
-                            _WeekdayLabel('Wed'),
-                            _WeekdayLabel('Thu'),
-                            _WeekdayLabel('Fri'),
-                            _WeekdayLabel('Sat'),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 7,
-                                mainAxisSpacing: 4,
-                                crossAxisSpacing: 4,
-                              ),
-                          itemCount: totalCells,
-                          itemBuilder: (context, index) {
-                            if (index < leadingEmptyDays) {
-                              return const SizedBox.shrink();
-                            }
+                          ),
 
-                            final day = index - leadingEmptyDays + 1;
-
-                            final date = DateTime(
-                              _displayedMonth.year,
-                              _displayedMonth.month,
-                              day,
-                            );
-
-                            final isSelected = _sameDay(date, _selectedDate);
-
-                            final hasAssignment = DummyData.assignments.any(
-                              (assignment) =>
-                                  _sameDay(assignment.dueDate, date),
-                            );
-
-                            return _CalendarDay(
-                              day: day,
-                              isSelected: isSelected,
-                              hasAssignment: hasAssignment,
-                              onTap: () {
-                                setState(() {
-                                  _selectedDate = date;
-                                });
-                              },
-                            );
-                          },
-                        ),
+                        const SizedBox(height: 80),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  'Assignments on '
-                  '${_selectedDate.day}/${_selectedDate.month}/'
-                  '${_selectedDate.year}',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-                if (selectedAssignments.isEmpty)
-                  const _CalendarEmptyState()
-                else
-                  ...selectedAssignments.map(
-                    (assignment) => AssignmentCard(
-                      assignment: assignment,
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                AssignmentDetailsScreen(assignment: assignment),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                const SizedBox(height: 80),
-              ],
-            ),
           ),
         ),
       ),
